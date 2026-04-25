@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escape the Body：人體迷宮逃生</title>
+    <style>
+        :root {
+            --blood-red: #8b0000;
+            --vein-blue: #001f3f;
+            --nerve-gold: #ffd700;
+        }
+
+        body {
+            margin: 0;
+            background-color: #050505;
+            color: white;
+            font-family: 'Segoe UI', "Microsoft JhengHei", sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* 狀態列 */
+        #stat-bar {
+            width: 100%;
+            padding: 15px;
+            display: flex;
+            justify-content: space-around;
+            background: rgba(139, 0, 0, 0.2);
+            border-bottom: 2px solid var(--blood-red);
+            box-sizing: border-box;
+        }
+
+        .stat-item { text-align: center; font-weight: bold; }
+        .value { display: block; font-size: 1.2em; color: var(--nerve-gold); }
+
+        /* 遊戲主舞台 */
+        #game-container {
+            position: relative;
+            width: 90vw;
+            max-width: 600px;
+            height: 60vh;
+            margin-top: 20px;
+            border: 3px solid #333;
+            background: radial-gradient(circle, #220000 0%, #000 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            text-align: center;
+            transition: all 0.3s;
+        }
+
+        /* 壓力視覺效果 */
+        .high-stress { filter: blur(1px) contrast(150%); animation: shake 0.2s infinite; }
+        @keyframes shake {
+            0% { transform: translate(1px, 1px); }
+            50% { transform: translate(-1px, -2px); }
+            100% { transform: translate(1px, 1px); }
+        }
+
+        /* 題目區域 */
+        #event-box { display: none; width: 100%; }
+        .question { font-size: 1.3em; margin-bottom: 20px; color: #fff; text-shadow: 0 0 10px var(--blood-red); min-height: 3em; }
+        .options { display: grid; gap: 10px; }
+        button {
+            padding: 12px;
+            background: #333;
+            color: white;
+            border: 1px solid var(--nerve-gold);
+            cursor: pointer;
+            font-size: 1em;
+            transition: 0.2s;
+        }
+        button:hover { background: var(--nerve-gold); color: black; }
+
+        /* 訊息提示 */
+        #msg { height: 30px; margin-top: 10px; color: #ff4444; font-weight: bold; }
+
+        /* 啟動畫面 */
+        #overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <h1 style="color: var(--blood-red); font-size: 3em;">Escape the Body</h1>
+    <p>你的身體正在失衡... 唯有知識能讓你生還。</p>
+    <p style="color: #888;">(共 100 道生存關卡)</p>
+    <button onclick="startGame()" style="padding: 20px 50px; font-size: 1.5em; margin-top: 20px;">進入體內</button>
+</div>
+
+<div id="stat-bar">
+    <div class="stat-item">❤️ 心跳<span id="hp" class="value">80</span></div>
+    <div class="stat-item">🌫 氧氣<span id="ox" class="value">100%</span></div>
+    <div class="stat-item">🧠 壓力<span id="stress" class="value">20%</span></div>
+    <div class="stat-item">⏳ 時間<span id="timer" class="value">05:00</span></div>
+</div>
+
+<div id="game-container">
+    <div id="intro-text">
+        <h2>正在探索迷宮...</h2>
+        <p>保持警覺，生理訊號將隨時變動。</p>
+    </div>
+
+    <div id="event-box">
+        <div class="question" id="q-text">題目載入中...</div>
+        <div class="options" id="q-options"></div>
+    </div>
+
+    <div id="msg"></div>
+</div>
+
+<script>
+    let stats = { hp: 80, ox: 100, stress: 20, time: 300 };
+    let gameActive = false;
+    let eventTimer;
+    let usedQuestions = [];
+
+    const questions = [
+        // --- 急救與症狀 ---
+        { q: "突然感到頭暈、冒冷汗、手抖，最可能的原因？", a: ["低血糖", "高血壓", "脫水"], correct: 0 },
+        { q: "發生中暑時，第一時間該做什麼？", a: ["大量喝冰水", "移至陰涼處並鬆開衣物", "立刻吃退燒藥"], correct: 1 },
+        { q: "若發現有人失去意識且無呼吸，應立即施作？", a: ["哈姆立克法", "人工呼吸", "CPR與AED"], correct: 2 },
+        { q: "異物梗塞無法發聲時，應採取？", a: ["哈姆立克法", "大量拍背", "催吐"], correct: 0 },
+        { q: "燒燙傷處理的第一步？", a: ["塗抹牙膏", "沖冷水 20 分鐘", "冰敷"], correct: 1 },
+        { q: "流鼻血時頭部應維持什麼姿勢？", a: ["向後仰", "稍微前傾", "平躺"], correct: 1 },
+        { q: "嚴重出血時，應優先採取？", a: ["直接壓迫止血", "抹止血粉", "大量沖水"], correct: 0 },
+        { q: "懷疑骨折時，首要原則是？", a: ["嘗試推回原位", "固定傷處並減少移動", "揉捏消腫"], correct: 1 },
+        { q: "腦中風辨識口訣「FAST」中的 F 代表？", a: ["臉部歪斜(Face)", "發燒(Fever)", "昏倒(Faint)"], correct: 0 },
+        { q: "過敏性休克常見徵兆不包含？", a: ["呼吸困難", "血壓下降", "食慾大增"], correct: 2 },
+        { q: "心肌梗塞發作時的典型疼痛感？", a: ["尖銳刺痛", "胸口壓迫重物感", "腹部悶痛"], correct: 1 },
+        { q: "腳踝扭傷後的 RICE 原則，I 代表？", a: ["適度運動", "冰敷(Ice)", "碘酒消毒"], correct: 1 },
+        { q: "毒蛇咬傷後，哪項是錯誤的？", a: ["用嘴吸毒液", "保持冷靜減少移動", "記住蛇特徵"], correct: 0 },
+        { q: "癲癇發作時，下列何者正確？", a: ["強行塞入物品至口中", "保護頭部不撞傷", "用力按住肢體"], correct: 1 },
+        { q: "溺水者救起後，即使神智清醒也應就醫，預防？", a: ["二次溺水", "胃出血", "感冒"], correct: 0 },
+        { q: "蜂螫後若有留針，應如何處理？", a: ["用手擠出", "以信用卡或鑷子輕刮", "直接拔除"], correct: 1 },
+        { q: "氣喘發作呼吸困難時，應優先？", a: ["立刻跑步心肺訓練", "使用支氣管擴張噴霧", "大量喝溫水"], correct: 1 },
+        { q: "一氧化碳中毒的特徵？", a: ["皮膚發紫", "櫻桃紅唇色", "咳嗽不止"], correct: 1 },
+        { q: "貓狗咬傷後，最擔心的傳傳染病是？", a: ["破傷風", "狂犬病", "敗血症"], correct: 1 },
+        { q: "感覺快暈倒(前驅症狀)時應？", a: ["立刻蹲下或平躺", "快步走動", "向上仰頭"], correct: 0 },
+
+        // --- 營養與飲食 ---
+        { q: "成人每日建議鈉攝取量不應超過？", a: ["2400mg", "5000mg", "1000mg"], correct: 0 },
+        { q: "哪種脂肪對心血管健康危害最大？", a: ["飽和脂肪", "反式脂肪", "不飽和脂肪"], correct: 1 },
+        { q: "預防骨質疏鬆應補充？", a: ["鈣與維生素D", "維生素C", "鐵質"], correct: 0 },
+        { q: "深綠色蔬菜含有豐富的什麼？", a: ["維生素A與葉酸", "維生素B12", "維生素D"], correct: 0 },
+        { q: "何者是優質蛋白質來源？", a: ["培根", "毛豆/雞蛋", "薯條"], correct: 1 },
+        { q: "長時間運動（如馬拉松）中主要補充？", a: ["高纖維食物", "運動飲料與電解質", "純咖啡"], correct: 1 },
+        { q: "地中海飲食的核心油脂是？", a: ["橄欖油", "豬油", "棕櫚油"], correct: 0 },
+        { q: "維生素 C 主要存在於？", a: ["五穀類", "肉類", "蔬菜水果"], correct: 2 },
+        { q: "預防缺鐵性貧血，可搭配什麼提升鐵質吸收？", a: ["茶", "維生素C", "牛奶"], correct: 1 },
+        { q: "下列何者為高 GI (升糖指數) 食物？", a: ["糙米", "白吐司", "燕麥"], correct: 1 },
+        { q: "「天天五蔬果」是指？", a: ["三份蔬菜兩份水果", "五種水果", "五盤青菜"], correct: 0 },
+        { q: "紅酒含有的哪種抗氧化成分常被提及？", a: ["白藜蘆醇", "咖啡因", "胡蘿蔔素"], correct: 0 },
+        { q: "長期缺乏維生素 A 易導致？", a: ["壞血病", "夜盲症", "腳氣病"], correct: 1 },
+        { q: "何種維生素可以靠曬太陽產生？", a: ["維生素D", "維生素E", "維生素K"], correct: 0 },
+        { q: "哪種營養素是人體主要的能量來源？", a: ["蛋白質", "碳水化合物", "礦物質"], correct: 1 },
+        { q: "下列何者不是全穀雜糧類？", a: ["玉米", "白麵條", "地瓜"], correct: 1 },
+        { q: "素食者較易缺乏哪種維生素？", a: ["維生素C", "維生素B12", "維生素A"], correct: 1 },
+        { q: "減少精緻糖攝取可預防？", a: ["齲齒與肥胖", "近視", "過敏"], correct: 0 },
+        { q: "何種礦物質與肌肉抽筋密切相關？", a: ["鐵", "鉀與鎂", "鋅"], correct: 1 },
+        { q: "喝牛奶後腹瀉可能是？", a: ["乳糖不耐症", "牛奶中毒", "脂肪消化不良"], correct: 0 },
+
+        // --- 生理與生活常識 ---
+        { q: "人類正常的體溫範圍大約是？", a: ["35.5-36℃", "36.5-37.5℃", "38-39℃"], correct: 1 },
+        { q: "正常的靜止心跳率(RHR)約為每分鐘？", a: ["60-100次", "120-150次", "40-50次"], correct: 0 },
+        { q: "成人每日建議飲水量（公式）？", a: ["體重x30cc", "體重x10cc", "不論體重一律4公升"], correct: 0 },
+        { q: "正常的收縮壓/舒張壓應低於？", a: ["120/80 mmHg", "140/90 mmHg", "160/100 mmHg"], correct: 0 },
+        { q: "人體最大的器官是？", a: ["肺", "肝臟", "皮膚"], correct: 2 },
+        { q: "紅血球的主要功能是？", a: ["免疫防禦", "運輸氧氣", "凝血"], correct: 1 },
+        { q: "胰島素是由哪個器官分泌的？", a: ["胃", "胰臟", "膽囊"], correct: 1 },
+        { q: "熬夜最直接傷害哪個器官的代謝功能？", a: ["大腦與肝臟", "肌肉", "大腸"], correct: 0 },
+        { q: "近視是因為影像聚焦在視網膜之？", a: ["前方", "後方", "正上方"], correct: 0 },
+        { q: "人體骨骼共有多少塊？", a: ["106塊", "206塊", "306塊"], correct: 1 },
+        { q: "哪種血型被稱為全能捐血者？", a: ["A型", "B型", "O型"], correct: 2 },
+        { q: "胃酸的主要成分是？", a: ["硫酸", "鹽酸", "醋酸"], correct: 1 },
+        { q: "疫苗的主要作用是？", a: ["治療疾病", "產生抗體預防感染", "增強肌力"], correct: 1 },
+        { q: "抗生素是用來治療哪種感染？", a: ["病毒", "細菌", "過敏"], correct: 1 },
+        { q: "正常成年人的睡眠時間建議為？", a: ["4-5小時", "7-9小時", "10-12小時"], correct: 1 },
+        { q: "藍光主要會影響褪黑激素分泌，干擾？", a: ["食慾", "睡眠品質", "聽力"], correct: 1 },
+        { q: "洗手的正確步驟？", a: ["濕搓沖捧擦", "濕沖擦", "沖脫泡蓋送"], correct: 0 },
+        { q: "預防蛀牙，牙膏應選含什麼成分？", a: ["氟(Fluoride)", "木醣醇", "薄荷"], correct: 0 },
+        { q: "抽菸會直接增加哪種癌症風險？", a: ["肺癌", "胃癌", "皮膚癌"], correct: 0 },
+        { q: "PM2.5 指的是直徑小於 2.5 微米的？", a: ["重金屬", "細懸浮微粒", "氣體"], correct: 1 },
+
+        // --- 運動與復健 ---
+        { q: "有氧運動是指持續多久以上的活動？", a: ["10秒", "20-30分鐘", "5小時"], correct: 1 },
+        { q: "重訓後肌肉痠痛，主要是因為？", a: ["肌肉撕裂與修補", "骨頭受傷", "脂肪堆積"], correct: 0 },
+        { q: "計算最大心跳率的簡便公式？", a: ["220-年齡", "100+年齡", "180-體重"], correct: 0 },
+        { q: "柔軟度訓練(拉伸)的最佳時機？", a: ["起床立刻", "運動後肌肉溫熱時", "吃飯前"], correct: 1 },
+        { q: "深蹲主要鍛鍊哪個肌群？", a: ["背肌", "下肢肌群(大腿、臀部)", "胸肌"], correct: 1 },
+        { q: "健走的標準姿勢，手部應？", a: ["插口袋", "自然擺動", "舉高過頭"], correct: 1 },
+        { q: "運動前暖身的主要目的是？", a: ["增加美觀", "提高體溫、預防受傷", "消耗體脂"], correct: 1 },
+        { q: "核心肌群不包括哪裡？", a: ["腹部", "背部", "手指"], correct: 2 },
+        { q: "「中強度」運動的感覺是？", a: ["可以唱歌", "微喘但能說話", "無法呼吸"], correct: 1 },
+        { q: "運動後收操有助於？", a: ["緩解乳酸堆積與心率降溫", "立刻長肌肉", "變矮"], correct: 0 },
+        { q: "慢跑屬於？", a: ["有氧運動", "無氧運動", "伸展運動"], correct: 0 },
+        { q: "哪項不是久坐對健康的危害？", a: ["心血管疾病", "視力變強", "代謝症候群"], correct: 1 },
+        { q: "游泳適合肥胖者是因為？", a: ["水溫涼快", "水的浮力減輕關節壓力", "水中有氧氣"], correct: 1 },
+        { q: "仰臥起坐主要是訓練？", a: ["腹肌", "小腿", "脖子"], correct: 0 },
+        { q: "運動中發生側腹痛，應？", a: ["加快速度", "放慢並配合呼吸", "立刻坐下休息"], correct: 1 },
+        { q: "肌肉重量比脂肪重量？", a: ["輕", "重(密度大)", "一樣"], correct: 1 },
+        { q: "長期重量訓練有助於提升？", a: ["基礎代謝率", "身高", "聽力"], correct: 0 },
+        { q: "平衡力訓練可降低哪類族群受傷風險？", a: ["銀髮族預防跌倒", "嬰兒", "職業電競選手"], correct: 0 },
+        { q: "膝蓋受傷時，應避免？", a: ["深蹲與爬樓梯", "睡覺", "吃飯"], correct: 0 },
+        { q: "運動後補充什麼有助於肌肉修復？", a: ["碳水與蛋白質", "純糖水", "大量酒精"], correct: 0 },
+
+        // --- 心理健康與壓力 ---
+        { q: "長期壓力會導致哪種賀爾蒙分泌過多？", a: ["生長激素", "皮質醇(壓力荷爾蒙)", "褪黑激素"], correct: 1 },
+        { q: "練習「正念」的核心目標是？", a: ["檢討過去", "專注於當下、不評判", "預測未來"], correct: 1 },
+        { q: "當感到極度憤怒時，較佳做法是？", a: ["立刻回擊", "深呼吸並數到十", "壓抑情緒不講"], correct: 1 },
+        { q: "充足的社交支持對健康有什麼影響？", a: ["沒有影響", "有助於紓壓與長壽", "會讓人變老"], correct: 1 },
+        { q: "憂鬱症與單純的心情不好，差別在於？", a: ["持續時間與功能影響", "有沒有流淚", "有沒有吃藥"], correct: 0 },
+        { q: "適度的壓力在心理學上被稱為？", a: ["惡性壓力", "良性壓力(Eustress)", "無效壓力"], correct: 1 },
+        { q: "良好的睡前儀式應避免？", a: ["閱讀紙本書", "使用發光電子產品", "聽輕音樂"], correct: 1 },
+        { q: "「生理回饋」技術常用來控制？", a: ["身高", "自主神經系統(如心跳)", "指甲生長"], correct: 1 },
+        { q: "遇到挫折時的「復原力」是指？", a: ["忘記事情的能力", "從逆境中恢復的能力", "身體力氣"], correct: 1 },
+        { q: "長期缺乏社交孤立會增加哪種疾病風險？", a: ["認知障礙/失智", "近視", "蛀牙"], correct: 0 },
+        { q: "笑對生理的好處不包括？", a: ["釋放多巴胺", "降低壓力", "增加肺活量"], correct: 2 },
+        { q: "哪種運動對心理紓壓效果顯著？", a: ["瑜伽或散步", "極端憋氣", "熬夜打電動"], correct: 0 },
+        { q: "心理諮商的對象是？", a: ["只有瘋子", "任何想改善生活或情緒的人", "只有有錢人"], correct: 1 },
+        { q: "寫日記對心理健康的益處？", a: ["訓練打字速度", "情緒覺察與宣洩", "消耗卡路里"], correct: 1 },
+        { q: "對他人的「同理心」是指？", a: ["同意對方所有觀點", "設身處地感受對方情緒", "給予金錢資助"], correct: 1 },
+        { q: "深呼吸練習時，應強調？", a: ["用胸部呼吸", "呼氣時間長於吸氣", "憋氣越久越好"], correct: 1 },
+        { q: "心理上的「燃盡(Burnout)」常發生在？", a: ["睡眠過度後", "長期過勞與高壓工作", "看電視時"], correct: 1 },
+        { q: "焦慮時常見的生理反應？", a: ["肌肉放鬆", "心跳加速、手心出汗", "嗜睡"], correct: 1 },
+        { q: "肯定自己的正面特質稱為？", a: ["自戀", "自我肯定/自尊", "自大"], correct: 1 },
+        { q: "面對親友過世的情緒歷程稱為？", a: ["叛逆期", "悲傷輔導/哀悼", "更年期"], correct: 1 }
+    ];
+
+    function startGame() {
+        document.getElementById('overlay').style.display = 'none';
+        gameActive = true;
+        updateUI();
+        
+        const mainClock = setInterval(() => {
+            if(!gameActive) { clearInterval(mainClock); return; }
+            stats.time--;
+            stats.stress += 0.15; // 壓力隨時間稍微加快增長
+            updateUI();
+            if(stats.time <= 0 || stats.hp > 160 || stats.ox <= 0) endGame();
+        }, 1000);
+
+        triggerEventLoop();
+    }
+
+    function updateUI() {
+        document.getElementById('hp').innerText = Math.floor(stats.hp);
+        document.getElementById('ox').innerText = Math.floor(stats.ox) + "%";
+        document.getElementById('stress').innerText = Math.floor(stats.stress) + "%";
+        
+        let m = Math.floor(stats.time / 60);
+        let s = stats.time % 60;
+        document.getElementById('timer').innerText = `${m}:${s < 10 ? '0'+s : s}`;
+
+        const container = document.getElementById('game-container');
+        if (stats.stress > 70) container.classList.add('high-stress');
+        else container.classList.remove('high-stress');
+    }
+
+    function triggerEventLoop() {
+        if(!gameActive) return;
+        const delay = Math.max(2500, 7000 - (stats.stress * 40));
+        eventTimer = setTimeout(() => {
+            showQuestion();
+        }, delay);
+    }
+
+    function showQuestion() {
+        if (!gameActive) return;
+
+        // 隨機選題邏輯 (不重複)
+        if (usedQuestions.length >= questions.length) usedQuestions = [];
+        let randomIndex;
+        do {
+            randomIndex = Math.floor(Math.random() * questions.length);
+        } while (usedQuestions.includes(randomIndex));
+        
+        usedQuestions.push(randomIndex);
+        const qData = questions[randomIndex];
+
+        document.getElementById('intro-text').style.display = 'none';
+        const box = document.getElementById('event-box');
+        box.style.display = 'block';
+        
+        document.getElementById('q-text').innerText = qData.q;
+        const optContainer = document.getElementById('q-options');
+        optContainer.innerHTML = '';
+        
+        qData.a.forEach((opt, idx) => {
+            const btn = document.createElement('button');
+            btn.innerText = opt;
+            btn.onclick = () => checkAnswer(idx, qData.correct);
+            optContainer.appendChild(btn);
+        });
+    }
+
+    function checkAnswer(chosen, correct) {
+        const msg = document.getElementById('msg');
+        if(chosen === correct) {
+            msg.style.color = "#44ff44";
+            msg.innerText = "✔ 判斷正確：生理狀況回穩";
+            stats.stress = Math.max(0, stats.stress - 8);
+            stats.hp = Math.max(60, stats.hp - 10);
+            stats.ox = Math.min(100, stats.ox + 10);
+        } else {
+            msg.style.color = "#ff4444";
+            msg.innerText = "❌ 判斷錯誤：身體負擔加重";
+            stats.stress += 12;
+            stats.hp += 15;
+            stats.ox -= 15;
+        }
+        
+        document.getElementById('event-box').style.display = 'none';
+        document.getElementById('intro-text').style.display = 'block';
+        updateUI();
+        triggerEventLoop();
+    }
+
+    function endGame() {
+        gameActive = false;
+        let reason = "任務失敗";
+        if (stats.hp > 160) reason = "💔 心臟過載致死";
+        else if (stats.ox <= 0) reason = "🫁 窒息導致腦死";
+        else if (stats.time <= 0) reason = "⏳ 逃生超時";
+        else reason = "💀 身體機能崩潰";
+
+        alert(`遊戲結束！\n原因：${reason}\n最終壓力值：${Math.floor(stats.stress)}%\n你已成功解開 ${usedQuestions.length} 個知識結界。`);
+        location.reload();
+    }
+</script>
+
+</body>
+</html>
